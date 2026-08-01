@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Broker Box — Live Tape</title>
+<meta property="og:title" content="Broker Box · Live Tape">
+<meta property="og:description" content="Real-time on-chain dashboard for the StonkBrokers Broker Box — pulls, growth, 50× bells, and fees flowing to brokers. Live from Robinhood Chain.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root{
     --bg:#07090b; --panel:#0d1117; --panel2:#10161d; --line:#1d2733;
@@ -54,6 +58,25 @@
   #refreshBtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 12px;font-family:var(--mono);font-size:11px;cursor:pointer}
   #refreshBtn:hover{border-color:var(--green-dim);color:var(--green)}
   #refreshBtn:disabled{opacity:.5;cursor:wait}
+  /* growth + charts */
+  .chartcard{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+  .chart-h{font-size:10px;letter-spacing:1.5px;color:var(--dim);margin-bottom:6px}
+  .chart-h b{color:var(--text)}
+  svg{display:block;width:100%;height:auto}
+  .proj-row{display:grid;grid-template-columns:92px 1fr 168px;align-items:center;gap:10px;padding:4px 0;font-size:12px}
+  .proj-lbl{text-align:right;color:var(--text)}
+  .proj-track{background:#131c26;border-radius:4px;height:18px;position:relative;overflow:hidden}
+  .proj-fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#136a3e,#1fa35d);border-radius:4px;min-width:2px}
+  .proj-row.cur .proj-lbl,.proj-row.cur .proj-val{color:var(--green);font-weight:700}
+  .proj-row.cur .proj-fill{background:linear-gradient(90deg,#1fa35d,var(--green))}
+  .proj-val{color:var(--text);text-align:left}
+  .calc label{display:block;font-size:11px;color:var(--dim);margin-bottom:6px}
+  .calc input{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:5px 8px;width:110px;font-family:var(--mono);margin-left:8px}
+  .calc input:focus{outline:none;border-color:var(--green-dim)}
+  .calc-row{display:flex;gap:26px;flex-wrap:wrap;margin-bottom:10px}
+  .calc-out{font-size:13px;color:var(--text);line-height:2;border-top:1px solid var(--line);padding-top:10px}
+  .calc-out b{color:var(--green)}
+  .note{font-size:10px;color:var(--dim);margin-top:8px;line-height:1.6}
 </style>
 </head>
 <body>
@@ -62,7 +85,7 @@
   <span class="live"><span class="dot" id="dot"></span><span id="liveTxt">CONNECTING</span></span>
   <button id="refreshBtn" onclick="refresh(true)">↻ refresh</button>
   <div class="meta">
-    launched <span id="launchAgo">—</span> · <span id="launchDate">2026-07-31 21:38 UTC</span><br>
+    launched <span id="launchAgo">—</span> · <span id="launchDate">2026-07-31 · 5:38 PM ET</span><br>
     updated <span id="updAgo">—</span> · next in <span id="nextIn">—</span>s · block <span id="blk">—</span>
   </div>
 </div>
@@ -99,6 +122,38 @@
   </div>
 </div>
 
+<div class="sect">▸ <b>GROWTH — DAY <span id="dayNum">1</span></b> · pulls &amp; broker fees over time <span style="color:var(--dim)">(times in ET)</span></div>
+
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+  <div class="card"><div class="lbl">CURRENT PACE · LAST 60 MIN</div><div class="big" id="moNow">—</div><div class="sub" id="moNowSub">—</div></div>
+  <div class="card"><div class="lbl">ALL-TIME HIGH · PULLS/HR</div><div class="big" id="moAth">—</div><div class="sub" id="moAthSub">—</div></div>
+  <div class="card"><div class="lbl">NEXT MILESTONE</div><div class="big" id="moMile">—</div><div class="sub" id="moMileSub">—</div></div>
+  <div class="card hl"><div class="lbl">BROKER FEE RUN-RATE</div><div class="big" id="moRun">—</div><div class="sub" id="moRunSub">—</div></div>
+</div>
+
+<div class="chartcard" style="margin-bottom:12px">
+  <div class="chart-h"><b>PULLS PER HOUR</b> — completed hours since launch <span style="color:var(--dim)">· live pace in the card above</span></div>
+  <div id="chartHourly"></div>
+</div>
+
+<div class="split">
+  <div class="chartcard"><div class="chart-h"><b>DAILY TOTAL PULLS</b></div><div id="chartDaily"></div></div>
+  <div class="chartcard"><div class="chart-h"><b>DAILY FEES → BROKERS</b></div><div id="chartFees"></div></div>
+</div>
+
+<div class="sect">▸ <b>PROJECTION</b> — broker fees per day by pull volume <span style="color:var(--dim)">(from live $/pull · ▸NOW = current pace)</span></div>
+<div class="card" id="projBox"></div>
+
+<div class="sect">▸ <b>YOUR BROKER YIELD</b> — estimate your cut of the Clock In pot</div>
+<div class="card calc">
+  <div class="calc-row">
+    <label>Activated brokers you hold <input id="calcN" type="number" value="1" min="0"></label>
+    <label>Total activated brokers in the pot <input id="calcM" type="number" value="500" min="1"></label>
+  </div>
+  <div id="calcOut" class="calc-out">—</div>
+  <div class="note">Estimate only. Clock In (StockBooster) splits the broker fee across all activated brokers, so your cut ≈ (your brokers ÷ total activated) × the pot. Set the totals to match live activation numbers; the fee figures update live from chain.</div>
+</div>
+
 <div class="sect">▸ <b>PER-MACHINE BREAKDOWN</b> — 9 official tapes</div>
 <table id="machineTbl">
   <thead><tr><th>TAPE</th><th>PULLS</th><th>VOLUME Ξ</th><th>→BROKERS Ξ</th><th>WON $</th><th>BEST ROLL</th><th>PAYOUT %</th></tr></thead>
@@ -126,7 +181,7 @@
 <div class="card" id="distBox"></div>
 
 <div class="foot">
-  <b>METHOD</b> · Reads Robinhood Chain mainnet directly (no backend): PullOpened/PullSettled on all 9 machine contracts + CertificateBought on the desk, scanned from launch block 24,507,032. Broker fee = 5% of every degen ticket routed to Clock In (StockBooster pot paying activated brokers — official machines forward the creator share there too); bankroll accrual = the 5% that stays in each machine as its failsafe floor (per the StonkBrokers docs). Desk fees are measured directly from each buy's feeWei. USD via each machine's on-chain ETH/USD feed; won amounts use the contract's own wonUsd8. Feed ages are interpolated from block height.
+  <b>METHOD</b> · Reads Robinhood Chain mainnet directly (no backend): PullOpened/PullSettled on all 9 machine contracts + CertificateBought on the desk, scanned from launch block 24,507,032. Growth &amp; daily charts bucket settled pulls by block timestamp (interpolated from block-height anchors), in US Eastern time. Broker fee = 5% of every degen ticket routed to Clock In (StockBooster pot paying activated brokers — official machines forward the creator share there too); bankroll accrual = the 5% that stays in each machine as its failsafe floor (per the StonkBrokers docs). Headline fee/volume count all opened tickets; growth charts &amp; projection use realized (settled) fees. Desk fees measured directly from each buy's feeWei. USD via each machine's on-chain ETH/USD feed; won amounts use the contract's own wonUsd8.
   Machines: <span id="addrList"></span> · Desk: <a href="https://robinhoodchain.blockscout.com/address/0x2599882aaf5c14834562ee59ca7a3d1ffcc229d7" target="_blank">0x2599…29d7</a>
 </div>
 
@@ -149,15 +204,12 @@ const COUNTER='0x2599882aaf5c14834562ee59ca7a3d1ffcc229d7';
 const T_OPEN='0xfc8856474223dd89d7c296f1bd095a77c5be49875f46541e496d3b8c363ee7e6';
 const T_SETTLE='0x8fa74aae20252bc60a44986df59bc4170e5930e8f3510d3305b5434af5910f3d';
 const T_BOUGHT='0xc6f93bdf99a5058b878d2ecdab28f99e5799e7058002cf1be624cb5436c8f646';
-// published degen odds (multBps -> expected %)
 const ODDS=[[7000,45.18],[7500,36.40],[8000,2.90],[8500,2.24],[9000,1.80],[9500,1.50],[10000,2.50],[11000,1.80],[12500,1.40],[15000,1.10],[17500,0.80],[20000,0.70],[25000,0.50],[30000,0.35],[40000,0.20],[50000,0.16],[75000,0.15],[100000,0.12],[150000,0.06],[250000,0.04],[500000,0.10]];
 
-// ---- in-memory state (no storage APIs) ----
 const S={lastBlock:DEPLOY-1, opens:new Map(), settles:[], certs:[], ethUsd:null,
-  latestBlock:null, latestTs:null, secPerBlock:0.07, lastGood:null, timer:null,
-  countdown:60, feedAddr:null, seenSettleKeys:new Set(), firstPaint:true};
+  latestBlock:null, latestTs:null, secPerBlock:0.1, lastGood:null,
+  countdown:60, feedAddr:null, seenSettleKeys:new Set(), firstPaint:true, anchors:null};
 
-// ---- rpc helpers ----
 let idc=1;
 async function rpc(method,params){
   const r=await fetch(RPC,{method:'POST',headers:{'content-type':'application/json'},
@@ -169,7 +221,7 @@ async function rpc(method,params){
 }
 async function getLogs(filter){
   try{ return await rpc('eth_getLogs',[filter]); }
-  catch(e){ // fallback: split range in half (future-proof as history grows)
+  catch(e){
     const from=parseInt(filter.fromBlock,16), to=filter.toBlock==='latest'?S.latestBlock:parseInt(filter.toBlock,16);
     if(to-from<2000) throw e;
     const mid=from+Math.floor((to-from)/2);
@@ -182,32 +234,67 @@ const W=(d,i)=>BigInt('0x'+d.slice(2).slice(i*64,(i+1)*64));
 const addrW=(d,i)=>'0x'+d.slice(2).slice(i*64+24,(i+1)*64);
 const fmtEth=(wei,dp=4)=>{const v=Number(wei)/1e18;return (v>=100?v.toFixed(2):v.toFixed(dp)).replace(/\.?0+$/,'')+' Ξ';};
 const fmtUsd=v=>'$'+(v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'k':v.toFixed(2));
+const fmtUsd0=v=>v>=1e6?'$'+(v/1e6).toFixed(1)+'M':v>=1e3?'$'+(v/1e3).toFixed(0)+'k':'$'+Math.round(v);
 const short=a=>a.slice(0,6)+'…'+a.slice(-4);
 const ago=s=>{s=Math.max(0,Math.round(s));return s<60?s+'s':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h'+Math.floor(s%3600/60)+'m':Math.floor(s/86400)+'d'+Math.floor(s%86400/3600)+'h';};
-const blockTs=b=>S.latestTs-(S.latestBlock-b)*S.secPerBlock;
 const multCls=m=>m>=500000?'m-bell':m>=100000?'m-hi':m>=15000?'m-mid':m>=10000?'m-1':'m-lo';
-const multStr=m=>(m/10000).toFixed(m%1000?2:2).replace(/0$/,'')+ '×';
+const multStr=m=>(m/10000).toFixed(2).replace(/0$/,'')+'×';
 
-// ---- ETH/USD from the machine's own feed ----
+// ---- block -> timestamp via piecewise-linear anchors (accurate for time buckets) ----
+async function buildAnchors(){
+  const N=18, reqs=[];
+  for(let i=0;i<=N;i++){const b=Math.round(DEPLOY+(S.latestBlock-DEPLOY)*i/N);
+    reqs.push([b, rpc('eth_getBlockByNumber',['0x'+b.toString(16),false])]);}
+  const a=[];
+  for(const [b,pr] of reqs){ try{ const blk=await pr; if(blk) a.push([b,parseInt(blk.timestamp,16)]); }catch(e){} }
+  a.sort((x,y)=>x[0]-y[0]);
+  if(a.length>=2) S.anchors=a;
+}
+function blockTs(b){
+  const a=S.anchors;
+  if(!a) return S.latestTs-(S.latestBlock-b)*S.secPerBlock;
+  if(b<=a[0][0]) return a[0][1]-(a[0][0]-b)*S.secPerBlock;
+  for(let i=1;i<a.length;i++){ if(b<=a[i][0]){ const[b0,t0]=a[i-1],[b1,t1]=a[i]; return t0+(t1-t0)*(b-b0)/(b1-b0); } }
+  const [bl,tl]=a[a.length-1]; return tl+(b-bl)*S.secPerBlock;
+}
+
+// ---- Eastern-time helpers (DST-correct, no libs) ----
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function etParts(ts){
+  const f=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hour12:false});
+  const o={}; for(const p of f.formatToParts(new Date(ts*1000))) o[p.type]=p.value;
+  if(o.hour==='24') o.hour='00';
+  return o;
+}
+function etDayKey(ts){const p=etParts(ts);return p.year+'-'+p.month+'-'+p.day;}
+function etDayShort(dk){const [,m,d]=dk.split('-').map(Number);return MON[m-1]+' '+d;}
+function etHourLabel(ts){const p=etParts(ts);let h=+p.hour;const ap=h<12?'a':'p';h%=12;if(h===0)h=12;return h+ap;}
+function niceNextMilestone(n){
+  const steps=[1000,1500,2000,2500,3000,4000,5000,7500,10000,15000,20000,25000,50000,100000,250000,500000,1000000];
+  for(const s of steps){ if(s>n) return s; }
+  return Math.ceil((n+1)/1e6)*1e6;
+}
+
 async function fetchEthUsd(){
   try{
     if(!S.feedAddr){
-      const r=await rpc('eth_call',[{to:MADDRS[0],data:'0x8009b7bd'},'latest']); // ethUsdFeed()
+      const r=await rpc('eth_call',[{to:MADDRS[0],data:'0x8009b7bd'},'latest']);
       S.feedAddr='0x'+r.slice(26);
     }
-    const rd=await rpc('eth_call',[{to:S.feedAddr,data:'0xfeaf968c'},'latest']); // latestRoundData()
+    const rd=await rpc('eth_call',[{to:S.feedAddr,data:'0xfeaf968c'},'latest']);
     const ans=BigInt('0x'+rd.slice(2).slice(64,128));
     if(ans>0n) S.ethUsd=Number(ans)/1e8;
-  }catch(e){/* keep last */}
+  }catch(e){}
 }
 
-// ---- incremental scan ----
 async function scan(){
   const latestHex=await rpc('eth_blockNumber',[]);
   S.latestBlock=parseInt(latestHex,16);
   const blk=await rpc('eth_getBlockByNumber',[latestHex,false]);
   S.latestTs=parseInt(blk.timestamp,16);
   S.secPerBlock=Math.max(0.01,(S.latestTs-LAUNCH_TS)/Math.max(1,S.latestBlock-DEPLOY));
+  if(!S.anchors) await buildAnchors();
+  else S.anchors[S.anchors.length-1]=[S.latestBlock,S.latestTs];
   const from='0x'+(S.lastBlock+1).toString(16);
   if(S.lastBlock+1>S.latestBlock) return;
   const [opens,settles,certs]=await Promise.all([
@@ -240,7 +327,116 @@ async function scan(){
   S.lastBlock=S.latestBlock;
 }
 
-// ---- render ----
+// ---- inline SVG charts (no libs) ----
+function svgLine(pts,o){
+  o=o||{}; const Wd=680,H=o.h||170,P={l:44,r:14,t:14,b:22};
+  if(pts.length<1) return '<svg viewBox="0 0 '+Wd+' '+H+'"><text x="'+(Wd/2)+'" y="'+(H/2)+'" fill="#6b7d8c" font-size="11" text-anchor="middle">building…</text></svg>';
+  const xs=pts.map(p=>p[0]); let xmin=Math.min(...xs),xmax=Math.max(...xs); if(xmin===xmax){xmin-=1800;xmax+=1800;}
+  const ymax=Math.max(1,Math.max(...pts.map(p=>p[1])))*1.15;
+  const sx=x=>P.l+(x-xmin)/(xmax-xmin)*(Wd-P.l-P.r);
+  const sy=y=>H-P.b-(y/ymax)*(H-P.t-P.b);
+  let d=''; pts.forEach((p,i)=>{d+=(i?'L':'M')+sx(p[0]).toFixed(1)+' '+sy(p[1]).toFixed(1)+' ';});
+  const area='M'+sx(pts[0][0]).toFixed(1)+' '+sy(0).toFixed(1)+' '+d.slice(1)+'L'+sx(pts[pts.length-1][0]).toFixed(1)+' '+sy(0).toFixed(1)+' Z';
+  let grid='';
+  for(let i=0;i<=3;i++){const v=ymax/1.15*i/3;const Y=sy(v).toFixed(1);
+    grid+='<line x1="'+P.l+'" y1="'+Y+'" x2="'+(Wd-P.r)+'" y2="'+Y+'" stroke="#131c26"/>'+
+    '<text x="'+(P.l-6)+'" y="'+(+Y+3)+'" fill="#6b7d8c" font-size="9" text-anchor="end">'+Math.round(v)+'</text>';}
+  let xl=''; const nx=Math.min(5,pts.length);
+  for(let i=0;i<nx;i++){const p=pts[Math.round(i*(pts.length-1)/(nx-1||1))];
+    xl+='<text x="'+sx(p[0]).toFixed(1)+'" y="'+(H-6)+'" fill="#6b7d8c" font-size="9" text-anchor="middle">'+etHourLabel(p[0])+'</text>';}
+  let athm='';
+  if(o.ath){const[ax,ay]=[sx(o.ath[0]),sy(o.ath[1])];
+    athm='<circle cx="'+ax.toFixed(1)+'" cy="'+ay.toFixed(1)+'" r="2.6" fill="#ffd558"/>'+
+    '<text x="'+ax.toFixed(1)+'" y="'+(ay-6).toFixed(1)+'" fill="#ffd558" font-size="9" text-anchor="middle">ATH '+o.ath[1]+'</text>';}
+  const lp=pts[pts.length-1],lx=sx(lp[0]),ly=sy(lp[1]);
+  const dot='<circle cx="'+lx.toFixed(1)+'" cy="'+ly.toFixed(1)+'" r="3" fill="#28e07c"/>';
+  return '<svg viewBox="0 0 '+Wd+' '+H+'" preserveAspectRatio="xMidYMid meet">'+grid+
+    '<path d="'+area+'" fill="rgba(40,224,124,0.12)"/><path d="'+d+'" fill="none" stroke="#28e07c" stroke-width="1.7"/>'+athm+dot+xl+'</svg>';
+}
+function svgBars(bars,o){
+  o=o||{}; const Wd=330,H=o.h||160,P={l:44,r:10,t:16,b:26};
+  if(!bars.length) return '<svg viewBox="0 0 '+Wd+' '+H+'"></svg>';
+  const ymax=Math.max(1,Math.max(...bars.map(b=>b.v)))*1.18;
+  const n=bars.length, gap=(Wd-P.l-P.r)/n, bw=Math.min(46,gap*0.62);
+  const sy=y=>H-P.b-(y/ymax)*(H-P.t-P.b);
+  let g='';
+  for(let i=0;i<=3;i++){const v=ymax/1.18*i/3;const Y=sy(v).toFixed(1);
+    g+='<line x1="'+P.l+'" y1="'+Y+'" x2="'+(Wd-P.r)+'" y2="'+Y+'" stroke="#131c26"/>'+
+    '<text x="'+(P.l-5)+'" y="'+(+Y+3)+'" fill="#6b7d8c" font-size="9" text-anchor="end">'+(o.fmtY?o.fmtY(v):Math.round(v))+'</text>';}
+  let r='';
+  bars.forEach((b,i)=>{const x=P.l+gap*i+(gap-bw)/2,y=sy(b.v),h=Math.max(0,H-P.b-y);
+    r+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2" fill="'+(o.color||'#1fa35d')+'"/>'+
+    '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(y-4).toFixed(1)+'" fill="#d7e2ea" font-size="9.5" text-anchor="middle">'+(b.val||'')+'</text>'+
+    '<text x="'+(x+bw/2).toFixed(1)+'" y="'+(H-9)+'" fill="#6b7d8c" font-size="9" text-anchor="middle">'+b.label+'</text>';});
+  return '<svg viewBox="0 0 '+Wd+' '+H+'" preserveAspectRatio="xMidYMid meet">'+g+r+'</svg>';
+}
+
+function renderGrowth(){
+  const eu=S.ethUsd, now=S.latestTs||Date.now()/1000, settled=S.settles;
+  const el=id=>document.getElementById(id);
+  const hourly={},dailyP={},dailyFee={};
+  for(const s of settled){
+    const t=blockTs(s.block);
+    const hk=Math.floor(t/3600)*3600; hourly[hk]=(hourly[hk]||0)+1;
+    const dk=etDayKey(t); dailyP[dk]=(dailyP[dk]||0)+1; dailyFee[dk]=(dailyFee[dk]||0n)+(s.ticketWei/20n);
+  }
+  const curH=Math.floor(now/3600)*3600;
+  const hkeys=Object.keys(hourly).map(Number).sort((a,b)=>a-b);
+  const complete=hkeys.filter(h=>h<curH);
+  const useH=complete.length?complete:hkeys;
+  const hpts=useH.map(h=>[h,hourly[h]]);
+  let ath=0,athH=null; for(const h of (complete.length?complete:hkeys)){ if(hourly[h]>ath){ath=hourly[h];athH=h;} }
+  const trailing=settled.filter(s=>blockTs(s.block)>now-3600).length;
+  const lifeRate=settled.length/Math.max((now-LAUNCH_TS)/3600,0.1);
+
+  el('moNow').textContent=trailing+'/hr';
+  const dpct=lifeRate>0?((trailing/lifeRate-1)*100):0;
+  el('moNowSub').innerHTML='lifetime avg '+lifeRate.toFixed(0)+'/hr · <span style="color:'+(trailing>=lifeRate?'var(--green)':'var(--amber)')+'">'+(dpct>=0?'▲':'▼')+' '+Math.abs(dpct).toFixed(0)+'%</span>';
+  el('moAth').textContent=ath?ath+'/hr':'—';
+  el('moAthSub').textContent=athH!=null?('peaked '+etHourLabel(athH)+' ET'):'building…';
+  const total=settled.length, nextM=niceNextMilestone(total), etaH=trailing>0?(nextM-total)/trailing:Infinity;
+  el('moMile').textContent=nextM.toLocaleString();
+  el('moMileSub').textContent=isFinite(etaH)?('~'+ago(etaH*3600)+' away at current pace'):'—';
+
+  el('chartHourly').innerHTML=svgLine(hpts,{h:180,ath:athH!=null?[athH,ath]:null});
+  const dkeys=Object.keys(dailyP).sort();
+  el('dayNum').textContent=dkeys.length;
+  el('chartDaily').innerHTML=svgBars(dkeys.map(d=>({label:etDayShort(d),v:dailyP[d],val:dailyP[d].toLocaleString()})),{color:'#1fa35d'});
+  el('chartFees').innerHTML=svgBars(dkeys.map(d=>{const u=eu?Number(dailyFee[d])/1e18*eu:0;return {label:etDayShort(d),v:eu?u:Number(dailyFee[d])/1e18,val:eu?fmtUsd0(u):fmtEth(dailyFee[d],2)};}),{color:'#17864c',fmtY:v=>eu?fmtUsd0(v):v.toFixed(2)});
+
+  // realized broker $/pull for projection + calc
+  const bfeeWei=settled.reduce((a,s)=>a+s.ticketWei/20n,0n);
+  const perPullUsd=(settled.length&&eu)?(Number(bfeeWei)/1e18*eu)/settled.length:0.5;
+  const runDay=trailing*perPullUsd*24;
+  el('moRun').textContent=fmtUsd0(runDay)+'/day';
+  el('moRunSub').innerHTML='at current pace · <b style="color:var(--green)">'+fmtUsd0(runDay*365)+'/yr</b> run-rate';
+
+  // projection panel
+  const rates=[{lbl:'▸ NOW ('+trailing+'/hr)',r:trailing,cur:true},{lbl:'1k/hr',r:1000},{lbl:'5k/hr',r:5000},{lbl:'10k/hr',r:10000},{lbl:'20k/hr',r:20000}];
+  const maxDay=Math.max(...rates.map(x=>x.r))*perPullUsd*24;
+  let ph='';
+  for(const x of rates){const day=x.r*perPullUsd*24;
+    ph+='<div class="proj-row'+(x.cur?' cur':'')+'"><span class="proj-lbl">'+x.lbl+'</span>'+
+      '<div class="proj-track"><div class="proj-fill" style="width:'+(day/maxDay*100).toFixed(1)+'%"></div></div>'+
+      '<span class="proj-val">'+fmtUsd0(day)+'/day <span class="m-lo">· '+fmtUsd0(day*365)+'/yr</span></span></div>';}
+  el('projBox').innerHTML=ph+'<div class="note" style="margin-top:8px">Based on the live realized broker fee of ~'+fmtUsd(perPullUsd)+' per pull (current $10 tier). Scales linearly with ticket size as higher tiers unlock — e.g. 10k/hr at the $50 tier would be 5× these figures.</div>';
+
+  // stash for calculator
+  S._todayFeeUsd=eu?Number(dailyFee[dkeys[dkeys.length-1]]||0n)/1e18*eu:0;
+  S._runDayUsd=runDay;
+  renderCalc();
+}
+
+function renderCalc(){
+  const N=Math.max(0,+document.getElementById('calcN').value||0);
+  const M=Math.max(1,+document.getElementById('calcM').value||1);
+  const share=N/M, today=S._todayFeeUsd||0, run=S._runDayUsd||0;
+  document.getElementById('calcOut').innerHTML=
+    'Your share of the pot: <b>'+(share*100).toFixed(share<0.01?2:1)+'%</b>&nbsp; ·&nbsp; '+
+    'today so far: <b>'+fmtUsd(today*share)+'</b>&nbsp; ·&nbsp; '+
+    'at current pace: <b>'+fmtUsd(run*share)+'/day</b> &nbsp;→&nbsp; <b>'+fmtUsd0(run*share*365)+'/yr</b>';
+}
+
 function render(){
   const settled=S.settles, opens=[...S.opens.values()];
   const pending=opens.filter(o=>!o.settled).length;
@@ -252,7 +448,7 @@ function render(){
   el('pullCount').textContent=settled.length.toLocaleString();
   el('pendCount').textContent=pending?pending+' open · ':'';
   const hrs=(Date.now()/1000-LAUNCH_TS)/3600;
-  el('pullRate').textContent=(settled.length/Math.max(hrs,.1)).toFixed(1)+' pulls/hr';
+  el('pullRate').textContent=(settled.length/Math.max(hrs,.1)).toFixed(1)+' pulls/hr avg';
   el('volEth').textContent=fmtEth(volWei,3);
   el('volUsd').textContent=eu?usd(volWei)+' · ETH at '+fmtUsd(eu):'';
   el('feeBroker').textContent=fmtEth(brokerWei,4);
@@ -266,18 +462,14 @@ function render(){
   el('launchAgo').textContent=ago(Date.now()/1000-LAUNCH_TS)+' ago';
   el('blk').textContent=S.latestBlock?S.latestBlock.toLocaleString():'—';
 
-  // per-machine
   const per={};
-  for(const a of MADDRS) per[a]={pulls:0,vol:0n,won:0,best:0,desk:0};
+  for(const a of MADDRS) per[a]={pulls:0,vol:0n,won:0,best:0};
   for(const o of opens){per[o.machine].vol+=o.ticketWei;}
   for(const s of settled){const p=per[s.machine];p.pulls++;p.won+=s.wonUsd;if(s.multBps>p.best)p.best=s.multBps;}
-  // desk buys per stock token can't map to machine directly; count total only per machine? skip col if unmapped
   const tb=el('machineTbl').querySelector('tbody'); tb.innerHTML='';
-  const rows=MADDRS.map(a=>({a,sym:MACHINES[a],...per[a]})).sort((x,y)=>y.pulls-x.pulls);
-  for(const r of rows){
+  for(const r of MADDRS.map(a=>({a,sym:MACHINES[a],...per[a]})).sort((x,y)=>y.pulls-x.pulls)){
     const tr=document.createElement('tr');
-    const volUsdM=eu?Number(r.vol)/1e18*eu:0;
-    const rtp=volUsdM>0?(r.won/volUsdM*100):null;
+    const volUsdM=eu?Number(r.vol)/1e18*eu:0, rtp=volUsdM>0?(r.won/volUsdM*100):null;
     tr.innerHTML='<td class="sym">'+r.sym+'</td><td>'+r.pulls+'</td><td>'+fmtEth(r.vol,3)+'</td>'+
       '<td>'+fmtEth(r.vol/20n,4)+'</td><td>'+fmtUsd(r.won)+'</td>'+
       '<td class="'+multCls(r.best)+'">'+(r.best?multStr(r.best):'—')+'</td>'+
@@ -285,26 +477,20 @@ function render(){
     tb.appendChild(tr);
   }
 
-  // feed (latest 22)
   const fb=el('feedTbl').querySelector('tbody'); fb.innerHTML='';
-  const recent=[...settled].sort((a,b)=>b.block-a.block).slice(0,22);
-  for(const s of recent){
-    const tr=document.createElement('tr'); if(s.fresh){tr.className='flash';}
+  for(const s of [...settled].sort((a,b)=>b.block-a.block).slice(0,22)){
+    const tr=document.createElement('tr'); if(s.fresh) tr.className='flash';
     tr.innerHTML='<td class="m-lo">'+ago(Date.now()/1000-blockTs(s.block))+'</td>'+
       '<td class="sym">'+MACHINES[s.machine]+'</td><td class="m-lo">'+short(s.player)+'</td>'+
       '<td>'+(s.ticketWei?fmtEth(s.ticketWei,3):'—')+'</td>'+
-      '<td class="'+multCls(s.multBps)+'">'+multStr(s.multBps)+'</td>'+
-      '<td>'+fmtUsd(s.wonUsd)+'</td>';
-    fb.appendChild(tr);
-    s.fresh=false;
+      '<td class="'+multCls(s.multBps)+'">'+multStr(s.multBps)+'</td><td>'+fmtUsd(s.wonUsd)+'</td>';
+    fb.appendChild(tr); s.fresh=false;
   }
 
-  // biggest wins + bell count
   const bells=settled.filter(s=>s.multBps>=500000).length;
   el('bellCount').textContent=bells?'🔔 50× BELL RUNG '+bells+'×':'no 50× bells yet';
   const wb=el('winsTbl').querySelector('tbody'); wb.innerHTML='';
-  const top=[...settled].sort((a,b)=>b.wonUsd-a.wonUsd).slice(0,12);
-  for(const s of top){
+  for(const s of [...settled].sort((a,b)=>b.wonUsd-a.wonUsd).slice(0,12)){
     const tr=document.createElement('tr');
     tr.innerHTML='<td class="sym">'+MACHINES[s.machine]+'</td><td class="m-lo">'+short(s.player)+'</td>'+
       '<td>'+(s.ticketWei?fmtEth(s.ticketWei,3):'—')+'</td>'+
@@ -313,15 +499,12 @@ function render(){
     wb.appendChild(tr);
   }
 
-  // distribution
   const counts=new Map(); for(const s of settled) counts.set(s.multBps,(counts.get(s.multBps)||0)+1);
-  const n=settled.length||1;
-  const db=el('distBox'); db.innerHTML='';
+  const n=settled.length||1, db=el('distBox'); db.innerHTML='';
   const allBps=[...new Set([...ODDS.map(o=>o[0]),...counts.keys()])].sort((a,b)=>a-b);
-  const maxPct=Math.max(...allBps.map(b=>Math.max((counts.get(b)||0)/n*100, (ODDS.find(o=>o[0]===b)||[0,0])[1])));
+  const maxPct=Math.max(...allBps.map(b=>Math.max((counts.get(b)||0)/n*100,(ODDS.find(o=>o[0]===b)||[0,0])[1])));
   for(const b of allBps){
-    const c=counts.get(b)||0, obs=c/n*100;
-    const exp=(ODDS.find(o=>o[0]===b)||[0,null])[1];
+    const c=counts.get(b)||0, obs=c/n*100, exp=(ODDS.find(o=>o[0]===b)||[0,null])[1];
     const row=document.createElement('div'); row.className='bar-row';
     row.innerHTML='<span class="'+multCls(b)+'">'+multStr(b)+'</span>'+
       '<div class="bar-wrap"><div class="bar" style="width:'+(obs/maxPct*100).toFixed(1)+'%"></div>'+
@@ -330,9 +513,10 @@ function render(){
     db.appendChild(row);
   }
   el('addrList').innerHTML=MADDRS.map(a=>'<a href="https://robinhoodchain.blockscout.com/address/'+a+'" target="_blank">'+MACHINES[a]+'</a>').join(' ');
+
+  try{ renderGrowth(); }catch(e){ /* growth is additive; never break the core tape */ }
 }
 
-// ---- refresh loop ----
 async function refresh(manual){
   const btn=document.getElementById('refreshBtn');
   if(manual){btn.disabled=true;btn.textContent='…';}
@@ -340,8 +524,7 @@ async function refresh(manual){
     if(!S.ethUsd || (Date.now()-(S.ethUsdAt||0))>300000){ await fetchEthUsd(); S.ethUsdAt=Date.now(); }
     await scan();
     render();
-    S.firstPaint=false;
-    S.lastGood=Date.now();
+    S.firstPaint=false; S.lastGood=Date.now();
     document.getElementById('dot').className='dot';
     document.getElementById('liveTxt').textContent='LIVE';
     document.getElementById('errBanner').style.display='none';
@@ -349,8 +532,7 @@ async function refresh(manual){
     const stale=S.lastGood&&(Date.now()-S.lastGood>150000);
     document.getElementById('dot').className='dot '+(stale?'err':'stale');
     document.getElementById('liveTxt').textContent=stale?'OFFLINE':'RETRYING';
-    const eb=document.getElementById('errBanner');
-    eb.style.display='block';
+    const eb=document.getElementById('errBanner'); eb.style.display='block';
     eb.textContent='RPC hiccup: '+String(e.message||e).slice(0,140)+' — retrying automatically; showing last good data.';
   }
   S.countdown=45;
@@ -362,6 +544,7 @@ setInterval(()=>{
   if(S.lastGood) document.getElementById('updAgo').textContent=ago((Date.now()-S.lastGood)/1000)+' ago';
   if(S.countdown<=0){S.countdown=45;refresh(false);}
 },1000);
+['calcN','calcM'].forEach(id=>document.getElementById(id).addEventListener('input',renderCalc));
 refresh(false);
 </script>
 </body>
