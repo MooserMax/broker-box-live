@@ -346,8 +346,9 @@ function svgLine(pts,o){
     xl+='<text x="'+sx(p[0]).toFixed(1)+'" y="'+(H-6)+'" fill="#6b7d8c" font-size="9" text-anchor="middle">'+etHourLabel(p[0])+'</text>';}
   let athm='';
   if(o.ath){const[ax,ay]=[sx(o.ath[0]),sy(o.ath[1])];
+    const alx=Math.min(ax,Wd-P.r), aanch=ax>Wd-72?'end':'middle';
     athm='<circle cx="'+ax.toFixed(1)+'" cy="'+ay.toFixed(1)+'" r="2.6" fill="#ffd558"/>'+
-    '<text x="'+ax.toFixed(1)+'" y="'+(ay-6).toFixed(1)+'" fill="#ffd558" font-size="9" text-anchor="middle">ATH '+o.ath[1]+'</text>';}
+    '<text x="'+alx.toFixed(1)+'" y="'+(ay-7).toFixed(1)+'" fill="#ffd558" font-size="9" text-anchor="'+aanch+'">ATH '+o.ath[1]+'</text>';}
   const lp=pts[pts.length-1],lx=sx(lp[0]),ly=sy(lp[1]);
   const dot='<circle cx="'+lx.toFixed(1)+'" cy="'+ly.toFixed(1)+'" r="3" fill="#28e07c"/>';
   return '<svg viewBox="0 0 '+Wd+' '+H+'" preserveAspectRatio="xMidYMid meet">'+grid+
