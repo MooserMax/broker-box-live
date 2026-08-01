@@ -113,11 +113,11 @@
     </div>
   </div>
   <div class="card">
-    <div class="lbl">CERTIFICATE DESK (1×)</div>
+    <div class="lbl">CERTIFICATE DEEDS MINTED</div>
     <div class="big" id="certCount">—</div>
     <div class="sub">
-      spend: <b id="certSpend">—</b><br>
-      desk fees collected: <b id="certFees">—</b>
+      <b id="certBuys">—</b> direct desk buys · rest gacha-won<br>
+      buy spend: <b id="certSpend">—</b> · desk fees: <b id="certFees">—</b>
     </div>
   </div>
 </div>
@@ -181,7 +181,7 @@
 <div class="card" id="distBox"></div>
 
 <div class="foot">
-  <b>METHOD</b> · Reads Robinhood Chain mainnet directly (no backend): PullOpened/PullSettled on all 9 machine contracts + CertificateBought on the desk, scanned from launch block 24,507,032. Growth &amp; daily charts bucket settled pulls by block timestamp (interpolated from block-height anchors), in US Eastern time. Broker fee = 5% of every degen ticket routed to Clock In (StockBooster pot paying activated brokers — official machines forward the creator share there too); bankroll accrual = the 5% that stays in each machine as its failsafe floor (per the StonkBrokers docs). Headline fee/volume count all opened tickets; growth charts &amp; projection use realized (settled) fees. Desk fees measured directly from each buy's feeWei. USD via each machine's on-chain ETH/USD feed; won amounts use the contract's own wonUsd8.
+  <b>METHOD</b> · Reads Robinhood Chain mainnet directly (no backend): PullOpened/PullSettled on all 9 machine contracts + CertificateBought on the desk + DEED certificate mints (Transfer-from-zero on the deed ERC-721, symbol DEED — the total minted, gacha-won plus directly bought), scanned from launch block 24,507,032. Growth &amp; daily charts bucket settled pulls by block timestamp (interpolated from block-height anchors), in US Eastern time. Broker fee = 5% of every degen ticket routed to Clock In (StockBooster pot paying activated brokers — official machines forward the creator share there too); bankroll accrual = the 5% that stays in each machine as its failsafe floor (per the StonkBrokers docs). Headline fee/volume count all opened tickets; growth charts &amp; projection use realized (settled) fees. Desk fees measured directly from each buy's feeWei. USD via each machine's on-chain ETH/USD feed; won amounts use the contract's own wonUsd8.
   Machines: <span id="addrList"></span> · Desk: <a href="https://robinhoodchain.blockscout.com/address/0x2599882aaf5c14834562ee59ca7a3d1ffcc229d7" target="_blank">0x2599…29d7</a>
 </div>
 
@@ -204,11 +204,14 @@ const COUNTER='0x2599882aaf5c14834562ee59ca7a3d1ffcc229d7';
 const T_OPEN='0xfc8856474223dd89d7c296f1bd095a77c5be49875f46541e496d3b8c363ee7e6';
 const T_SETTLE='0x8fa74aae20252bc60a44986df59bc4170e5930e8f3510d3305b5434af5910f3d';
 const T_BOUGHT='0xc6f93bdf99a5058b878d2ecdab28f99e5799e7058002cf1be624cb5436c8f646';
+const DEED='0xafbc48317dd946e3b9ce570b75e48a285862e6be';          // certificate deed ERC-721 (symbol DEED)
+const T_XFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'; // Transfer(from,to,tokenId)
+const ZERO32='0x'+'0'.repeat(64);                                  // mint = Transfer from 0x0
 const ODDS=[[7000,45.18],[7500,36.40],[8000,2.90],[8500,2.24],[9000,1.80],[9500,1.50],[10000,2.50],[11000,1.80],[12500,1.40],[15000,1.10],[17500,0.80],[20000,0.70],[25000,0.50],[30000,0.35],[40000,0.20],[50000,0.16],[75000,0.15],[100000,0.12],[150000,0.06],[250000,0.04],[500000,0.10]];
 
 const S={lastBlock:DEPLOY-1, opens:new Map(), settles:[], certs:[], ethUsd:null,
   latestBlock:null, latestTs:null, secPerBlock:0.1, lastGood:null,
-  countdown:60, feedAddr:null, seenSettleKeys:new Set(), seenCertKeys:new Set(), firstPaint:true, anchors:null};
+  countdown:60, feedAddr:null, seenSettleKeys:new Set(), seenCertKeys:new Set(), deedIds:new Set(), firstPaint:true, anchors:null};
 
 let idc=1;
 async function rpc(method,params){
@@ -307,11 +310,13 @@ async function scan(){
   while(S.lastBlock<S.latestBlock){
     const lo=S.lastBlock+1, hi=Math.min(S.latestBlock,lo+STEP-1);
     const loH='0x'+lo.toString(16), hiH='0x'+hi.toString(16);
-    const [opens,settles,certs]=await Promise.all([
+    const [opens,settles,certs,deeds]=await Promise.all([
       getLogs({fromBlock:loH,toBlock:hiH,address:MADDRS,topics:[T_OPEN]}),
       getLogs({fromBlock:loH,toBlock:hiH,address:MADDRS,topics:[T_SETTLE]}),
       getLogs({fromBlock:loH,toBlock:hiH,address:COUNTER,topics:[T_BOUGHT]}),
+      getLogs({fromBlock:loH,toBlock:hiH,address:DEED,topics:[T_XFER,ZERO32]}),
     ]);
+    for(const l of (deeds||[])) S.deedIds.add(l.topics[3]);   // tokenId — Set dedups on retry
     for(const l of opens){
       const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
       S.opens.set(key,{machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
@@ -340,7 +345,7 @@ async function scan(){
     S.lastBlock=hi;   // advance ONLY after this window is fully ingested
     if(backfilling){ try{
       document.getElementById('pullCount').textContent=S.settles.length.toLocaleString()+'…';
-      document.getElementById('certCount').textContent=S.certs.length.toLocaleString()+' buys · loading';
+      document.getElementById('certCount').textContent=S.deedIds.size.toLocaleString()+' · loading';
     }catch(e){} }
   }
 }
@@ -475,7 +480,8 @@ function render(){
   el('feeBankroll').textContent=fmtEth(bankWei,4)+(eu?' ('+usd(bankWei)+')':'');
   el('feeTotal').textContent=fmtEth(edgeWei,4)+(eu?' ('+usd(edgeWei)+')':'');
   const certSpend=S.certs.reduce((a,c)=>a+c.spendWei,0n), certFee=S.certs.reduce((a,c)=>a+c.feeWei,0n);
-  el('certCount').textContent=S.certs.length.toLocaleString()+' buys';
+  el('certCount').textContent=S.deedIds.size.toLocaleString();          // total DEED NFTs minted (serials)
+  el('certBuys').textContent=S.certs.length.toLocaleString();           // direct desk purchases
   el('certSpend').textContent=fmtEth(certSpend,3)+(eu?' ('+usd(certSpend)+')':'');
   el('certFees').textContent=fmtEth(certFee,4)+(eu?' ('+usd(certFee)+')':'');
   el('launchAgo').textContent=ago(Date.now()/1000-LAUNCH_TS)+' ago';
