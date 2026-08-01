@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Broker Box — Live Tape</title>
+<style>
+  :root{
+    --bg:#07090b; --panel:#0d1117; --panel2:#10161d; --line:#1d2733;
+    --green:#28e07c; --green-dim:#17864c; --amber:#ffb020; --red:#ff5c5c;
+    --text:#d7e2ea; --dim:#6b7d8c; --gold:#ffd558; --cyan:#4fd2ff;
+    --mono:'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:13px;padding:18px;max-width:1120px;margin:0 auto}
+  a{color:var(--cyan);text-decoration:none}
+  .hdr{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+  .hdr h1{font-size:17px;letter-spacing:2px;color:#fff;font-weight:700}
+  .live{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--green)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 1.6s infinite}
+  .dot.stale{background:var(--amber);animation:none}
+  .dot.err{background:var(--red);animation:none}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .meta{color:var(--dim);font-size:11px;margin-left:auto;text-align:right;line-height:1.5}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+  .card .lbl{font-size:10px;letter-spacing:1.5px;color:var(--dim);margin-bottom:7px}
+  .card .big{font-size:26px;color:#fff;font-weight:700;line-height:1.1}
+  .card .sub{font-size:11px;color:var(--dim);margin-top:6px;line-height:1.6}
+  .card .sub b{color:var(--text);font-weight:600}
+  .card.hl{border-color:var(--green-dim);background:linear-gradient(180deg,#0d1a12,#0d1117)}
+  .card.hl .big{color:var(--green)}
+  .sect{margin:22px 0 10px;font-size:11px;letter-spacing:2px;color:var(--dim)}
+  .sect b{color:var(--text)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  th{font-size:10px;letter-spacing:1px;color:var(--dim);text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel2);font-weight:600}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:7px 10px;text-align:right;border-bottom:1px solid #131c26;font-size:12px}
+  tr:last-child td{border-bottom:none}
+  tr.flash td{animation:rowin 1.8s ease-out}
+  @keyframes rowin{0%{background:#12331f}100%{background:transparent}}
+  .sym{color:#fff;font-weight:700}
+  .m-lo{color:var(--dim)} .m-1{color:var(--text)} .m-mid{color:var(--green)} .m-hi{color:var(--gold);font-weight:700}
+  .m-bell{color:var(--gold);font-weight:700;text-shadow:0 0 8px rgba(255,213,88,.6)}
+  .bar-row{display:grid;grid-template-columns:52px 1fr 108px;align-items:center;gap:8px;padding:3px 0;font-size:11px}
+  .bar-wrap{background:#131c26;border-radius:3px;height:12px;position:relative;overflow:hidden}
+  .bar{position:absolute;left:0;top:0;bottom:0;background:var(--green-dim);border-radius:3px}
+  .bar.exp{background:transparent;border-right:2px solid var(--amber);width:0}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:760px){.split{grid-template-columns:1fr}}
+  .foot{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);color:var(--dim);font-size:10.5px;line-height:1.8}
+  .err-banner{display:none;background:#331414;border:1px solid #663;color:var(--amber);padding:8px 12px;border-radius:6px;margin-bottom:12px;font-size:11px}
+  .pend{color:var(--amber)}
+  #refreshBtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 12px;font-family:var(--mono);font-size:11px;cursor:pointer}
+  #refreshBtn:hover{border-color:var(--green-dim);color:var(--green)}
+  #refreshBtn:disabled{opacity:.5;cursor:wait}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <h1>BROKER BOX · LIVE TAPE</h1>
+  <span class="live"><span class="dot" id="dot"></span><span id="liveTxt">CONNECTING</span></span>
+  <button id="refreshBtn" onclick="refresh(true)">↻ refresh</button>
+  <div class="meta">
+    launched <span id="launchAgo">—</span> · <span id="launchDate">2026-07-31 21:38 UTC</span><br>
+    updated <span id="updAgo">—</span> · next in <span id="nextIn">—</span>s · block <span id="blk">—</span>
+  </div>
+</div>
+
+<div class="err-banner" id="errBanner"></div>
+
+<div class="grid">
+  <div class="card">
+    <div class="lbl">DEGEN PULLS SINCE LAUNCH</div>
+    <div class="big" id="pullCount">—</div>
+    <div class="sub"><span id="pendCount" class="pend"></span><span id="pullRate"></span></div>
+  </div>
+  <div class="card">
+    <div class="lbl">TICKET VOLUME (DEGEN)</div>
+    <div class="big" id="volEth">—</div>
+    <div class="sub" id="volUsd">—</div>
+  </div>
+  <div class="card hl">
+    <div class="lbl">FEES → BROKERS (CLOCK IN · 5%)</div>
+    <div class="big" id="feeBroker">—</div>
+    <div class="sub">
+      <b id="feeBrokerUsd">—</b><br>
+      bankroll accrual (5%): <b id="feeBankroll">—</b><br>
+      total house edge (10%): <b id="feeTotal">—</b>
+    </div>
+  </div>
+  <div class="card">
+    <div class="lbl">CERTIFICATE DESK (1×)</div>
+    <div class="big" id="certCount">—</div>
+    <div class="sub">
+      spend: <b id="certSpend">—</b><br>
+      desk fees collected: <b id="certFees">—</b>
+    </div>
+  </div>
+</div>
+
+<div class="sect">▸ <b>PER-MACHINE BREAKDOWN</b> — 9 official tapes</div>
+<table id="machineTbl">
+  <thead><tr><th>TAPE</th><th>PULLS</th><th>VOLUME Ξ</th><th>→BROKERS Ξ</th><th>WON $</th><th>BEST ROLL</th><th>PAYOUT %</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<div class="split" style="margin-top:22px">
+  <div>
+    <div class="sect">▸ <b>LIVE PULL FEED</b> — latest settles</div>
+    <table id="feedTbl">
+      <thead><tr><th>AGE</th><th>TAPE</th><th>PLAYER</th><th>TICKET</th><th>ROLL</th><th>WON</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div>
+    <div class="sect">▸ <b>BIGGEST WINS</b> · <span id="bellCount" class="m-bell"></span></div>
+    <table id="winsTbl">
+      <thead><tr><th>TAPE</th><th>PLAYER</th><th>TICKET</th><th>ROLL</th><th>WON</th><th>AGE</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sect">▸ <b>MULTIPLIER DISTRIBUTION</b> — observed vs published odds <span style="color:var(--dim)">(amber tick = expected)</span></div>
+<div class="card" id="distBox"></div>
+
+<div class="foot">
+  <b>METHOD</b> · Reads Robinhood Chain mainnet directly (no backend): PullOpened/PullSettled on all 9 machine contracts + CertificateBought on the desk, scanned from launch block 24,507,032. Broker fee = 5% of every degen ticket routed to Clock In (StockBooster pot paying activated brokers — official machines forward the creator share there too); bankroll accrual = the 5% that stays in each machine as its failsafe floor (per the StonkBrokers docs). Desk fees are measured directly from each buy's feeWei. USD via each machine's on-chain ETH/USD feed; won amounts use the contract's own wonUsd8. Feed ages are interpolated from block height.
+  Machines: <span id="addrList"></span> · Desk: <a href="https://robinhoodchain.blockscout.com/address/0x2599882aaf5c14834562ee59ca7a3d1ffcc229d7" target="_blank">0x2599…29d7</a>
+</div>
+
+<script>
+'use strict';
+const RPC='https://rpc.mainnet.chain.robinhood.com/';
+const DEPLOY=24507032, LAUNCH_TS=1785533931; // 2026-07-31T21:38:51Z
+const MACHINES={
+  '0x8f1836209c42d4f6b6caa782c055ee13f8ac95b0':'GME',
+  '0xf9bc0777c087af0fe7214de8a5360be6a71d0d44':'AAPL',
+  '0x2829b754784352dd2beffa5eb26d5b499315b715':'AMZN',
+  '0xc5e3e9c2a835ec9319fd8c1d516fd4323c5758a0':'NVDA',
+  '0xff20b4b8e08beaa4064e3ca4cc5a2e40acac072f':'GOOGL',
+  '0xfc253e0062eef614e20e0726e5f6ff7559c35402':'MSFT',
+  '0x9d2c3355502be065975ad47ef5a902f02c772504':'SLV',
+  '0xf58979d35c3f0ff6a6f7edd909fe8a95a2894609':'SPCX',
+  '0x5b1282b6ad40b3dc294404a2b33ff7657b66c33c':'USO'};
+const MADDRS=Object.keys(MACHINES);
+const COUNTER='0x2599882aaf5c14834562ee59ca7a3d1ffcc229d7';
+const T_OPEN='0xfc8856474223dd89d7c296f1bd095a77c5be49875f46541e496d3b8c363ee7e6';
+const T_SETTLE='0x8fa74aae20252bc60a44986df59bc4170e5930e8f3510d3305b5434af5910f3d';
+const T_BOUGHT='0xc6f93bdf99a5058b878d2ecdab28f99e5799e7058002cf1be624cb5436c8f646';
+// published degen odds (multBps -> expected %)
+const ODDS=[[7000,45.18],[7500,36.40],[8000,2.90],[8500,2.24],[9000,1.80],[9500,1.50],[10000,2.50],[11000,1.80],[12500,1.40],[15000,1.10],[17500,0.80],[20000,0.70],[25000,0.50],[30000,0.35],[40000,0.20],[50000,0.16],[75000,0.15],[100000,0.12],[150000,0.06],[250000,0.04],[500000,0.10]];
+
+// ---- in-memory state (no storage APIs) ----
+const S={lastBlock:DEPLOY-1, opens:new Map(), settles:[], certs:[], ethUsd:null,
+  latestBlock:null, latestTs:null, secPerBlock:0.07, lastGood:null, timer:null,
+  countdown:60, feedAddr:null, seenSettleKeys:new Set(), firstPaint:true};
+
+// ---- rpc helpers ----
+let idc=1;
+async function rpc(method,params){
+  const r=await fetch(RPC,{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id:idc++,method,params})});
+  if(!r.ok) throw new Error('http '+r.status);
+  const j=await r.json();
+  if(j.error) throw new Error(j.error.message||JSON.stringify(j.error));
+  return j.result;
+}
+async function getLogs(filter){
+  try{ return await rpc('eth_getLogs',[filter]); }
+  catch(e){ // fallback: split range in half (future-proof as history grows)
+    const from=parseInt(filter.fromBlock,16), to=filter.toBlock==='latest'?S.latestBlock:parseInt(filter.toBlock,16);
+    if(to-from<2000) throw e;
+    const mid=from+Math.floor((to-from)/2);
+    const a=await getLogs({...filter,toBlock:'0x'+mid.toString(16)});
+    const b=await getLogs({...filter,fromBlock:'0x'+(mid+1).toString(16),toBlock:filter.toBlock});
+    return a.concat(b);
+  }
+}
+const W=(d,i)=>BigInt('0x'+d.slice(2).slice(i*64,(i+1)*64));
+const addrW=(d,i)=>'0x'+d.slice(2).slice(i*64+24,(i+1)*64);
+const fmtEth=(wei,dp=4)=>{const v=Number(wei)/1e18;return (v>=100?v.toFixed(2):v.toFixed(dp)).replace(/\.?0+$/,'')+' Ξ';};
+const fmtUsd=v=>'$'+(v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'k':v.toFixed(2));
+const short=a=>a.slice(0,6)+'…'+a.slice(-4);
+const ago=s=>{s=Math.max(0,Math.round(s));return s<60?s+'s':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h'+Math.floor(s%3600/60)+'m':Math.floor(s/86400)+'d'+Math.floor(s%86400/3600)+'h';};
+const blockTs=b=>S.latestTs-(S.latestBlock-b)*S.secPerBlock;
+const multCls=m=>m>=500000?'m-bell':m>=100000?'m-hi':m>=15000?'m-mid':m>=10000?'m-1':'m-lo';
+const multStr=m=>(m/10000).toFixed(m%1000?2:2).replace(/0$/,'')+ '×';
+
+// ---- ETH/USD from the machine's own feed ----
+async function fetchEthUsd(){
+  try{
+    if(!S.feedAddr){
+      const r=await rpc('eth_call',[{to:MADDRS[0],data:'0x8009b7bd'},'latest']); // ethUsdFeed()
+      S.feedAddr='0x'+r.slice(26);
+    }
+    const rd=await rpc('eth_call',[{to:S.feedAddr,data:'0xfeaf968c'},'latest']); // latestRoundData()
+    const ans=BigInt('0x'+rd.slice(2).slice(64,128));
+    if(ans>0n) S.ethUsd=Number(ans)/1e8;
+  }catch(e){/* keep last */}
+}
+
+// ---- incremental scan ----
+async function scan(){
+  const latestHex=await rpc('eth_blockNumber',[]);
+  S.latestBlock=parseInt(latestHex,16);
+  const blk=await rpc('eth_getBlockByNumber',[latestHex,false]);
+  S.latestTs=parseInt(blk.timestamp,16);
+  S.secPerBlock=Math.max(0.01,(S.latestTs-LAUNCH_TS)/Math.max(1,S.latestBlock-DEPLOY));
+  const from='0x'+(S.lastBlock+1).toString(16);
+  if(S.lastBlock+1>S.latestBlock) return;
+  const [opens,settles,certs]=await Promise.all([
+    getLogs({fromBlock:from,toBlock:'latest',address:MADDRS,topics:[T_OPEN]}),
+    getLogs({fromBlock:from,toBlock:'latest',address:MADDRS,topics:[T_SETTLE]}),
+    getLogs({fromBlock:from,toBlock:'latest',address:COUNTER,topics:[T_BOUGHT]}),
+  ]);
+  for(const l of opens){
+    const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
+    S.opens.set(key,{machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
+      player:'0x'+l.topics[2].slice(26),tier:Number(W(l.data,0)),
+      ticketWei:W(l.data,2),block:parseInt(l.blockNumber,16),settled:S.opens.get(key)?.settled||false});
+  }
+  for(const l of settles){
+    const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
+    const dk=l.transactionHash+'-'+l.logIndex;
+    if(S.seenSettleKeys.has(dk)) continue;
+    S.seenSettleKeys.add(dk);
+    const o=S.opens.get(key);
+    if(o) o.settled=true;
+    S.settles.push({machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
+      player:'0x'+l.topics[2].slice(26),multBps:Number(W(l.data,0)),
+      wonUsd:Number(W(l.data,1))/1e8,ticketWei:o?o.ticketWei:0n,
+      block:parseInt(l.blockNumber,16),fresh:!S.firstPaint});
+  }
+  for(const l of certs){
+    S.certs.push({spendWei:W(l.data,2),feeWei:W(l.data,3),
+      stockToken:addrW(l.data,0),block:parseInt(l.blockNumber,16)});
+  }
+  S.lastBlock=S.latestBlock;
+}
+
+// ---- render ----
+function render(){
+  const settled=S.settles, opens=[...S.opens.values()];
+  const pending=opens.filter(o=>!o.settled).length;
+  const volWei=opens.reduce((a,o)=>a+o.ticketWei,0n);
+  const edgeWei=volWei/10n, brokerWei=volWei/20n, bankWei=edgeWei-brokerWei;
+  const eu=S.ethUsd, usd=w=>eu?fmtUsd(Number(w)/1e18*eu):'—';
+  const el=id=>document.getElementById(id);
+
+  el('pullCount').textContent=settled.length.toLocaleString();
+  el('pendCount').textContent=pending?pending+' open · ':'';
+  const hrs=(Date.now()/1000-LAUNCH_TS)/3600;
+  el('pullRate').textContent=(settled.length/Math.max(hrs,.1)).toFixed(1)+' pulls/hr';
+  el('volEth').textContent=fmtEth(volWei,3);
+  el('volUsd').textContent=eu?usd(volWei)+' · ETH at '+fmtUsd(eu):'';
+  el('feeBroker').textContent=fmtEth(brokerWei,4);
+  el('feeBrokerUsd').textContent=usd(brokerWei);
+  el('feeBankroll').textContent=fmtEth(bankWei,4)+(eu?' ('+usd(bankWei)+')':'');
+  el('feeTotal').textContent=fmtEth(edgeWei,4)+(eu?' ('+usd(edgeWei)+')':'');
+  const certSpend=S.certs.reduce((a,c)=>a+c.spendWei,0n), certFee=S.certs.reduce((a,c)=>a+c.feeWei,0n);
+  el('certCount').textContent=S.certs.length.toLocaleString()+' buys';
+  el('certSpend').textContent=fmtEth(certSpend,3)+(eu?' ('+usd(certSpend)+')':'');
+  el('certFees').textContent=fmtEth(certFee,4)+(eu?' ('+usd(certFee)+')':'');
+  el('launchAgo').textContent=ago(Date.now()/1000-LAUNCH_TS)+' ago';
+  el('blk').textContent=S.latestBlock?S.latestBlock.toLocaleString():'—';
+
+  // per-machine
+  const per={};
+  for(const a of MADDRS) per[a]={pulls:0,vol:0n,won:0,best:0,desk:0};
+  for(const o of opens){per[o.machine].vol+=o.ticketWei;}
+  for(const s of settled){const p=per[s.machine];p.pulls++;p.won+=s.wonUsd;if(s.multBps>p.best)p.best=s.multBps;}
+  // desk buys per stock token can't map to machine directly; count total only per machine? skip col if unmapped
+  const tb=el('machineTbl').querySelector('tbody'); tb.innerHTML='';
+  const rows=MADDRS.map(a=>({a,sym:MACHINES[a],...per[a]})).sort((x,y)=>y.pulls-x.pulls);
+  for(const r of rows){
+    const tr=document.createElement('tr');
+    const volUsdM=eu?Number(r.vol)/1e18*eu:0;
+    const rtp=volUsdM>0?(r.won/volUsdM*100):null;
+    tr.innerHTML='<td class="sym">'+r.sym+'</td><td>'+r.pulls+'</td><td>'+fmtEth(r.vol,3)+'</td>'+
+      '<td>'+fmtEth(r.vol/20n,4)+'</td><td>'+fmtUsd(r.won)+'</td>'+
+      '<td class="'+multCls(r.best)+'">'+(r.best?multStr(r.best):'—')+'</td>'+
+      '<td class="'+(rtp==null?'m-lo':rtp>100?'m-hi':rtp>=85?'m-mid':'m-lo')+'">'+(rtp==null?'—':rtp.toFixed(0)+'%')+'</td>';
+    tb.appendChild(tr);
+  }
+
+  // feed (latest 22)
+  const fb=el('feedTbl').querySelector('tbody'); fb.innerHTML='';
+  const recent=[...settled].sort((a,b)=>b.block-a.block).slice(0,22);
+  for(const s of recent){
+    const tr=document.createElement('tr'); if(s.fresh){tr.className='flash';}
+    tr.innerHTML='<td class="m-lo">'+ago(Date.now()/1000-blockTs(s.block))+'</td>'+
+      '<td class="sym">'+MACHINES[s.machine]+'</td><td class="m-lo">'+short(s.player)+'</td>'+
+      '<td>'+(s.ticketWei?fmtEth(s.ticketWei,3):'—')+'</td>'+
+      '<td class="'+multCls(s.multBps)+'">'+multStr(s.multBps)+'</td>'+
+      '<td>'+fmtUsd(s.wonUsd)+'</td>';
+    fb.appendChild(tr);
+    s.fresh=false;
+  }
+
+  // biggest wins + bell count
+  const bells=settled.filter(s=>s.multBps>=500000).length;
+  el('bellCount').textContent=bells?'🔔 50× BELL RUNG '+bells+'×':'no 50× bells yet';
+  const wb=el('winsTbl').querySelector('tbody'); wb.innerHTML='';
+  const top=[...settled].sort((a,b)=>b.wonUsd-a.wonUsd).slice(0,12);
+  for(const s of top){
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td class="sym">'+MACHINES[s.machine]+'</td><td class="m-lo">'+short(s.player)+'</td>'+
+      '<td>'+(s.ticketWei?fmtEth(s.ticketWei,3):'—')+'</td>'+
+      '<td class="'+multCls(s.multBps)+'">'+multStr(s.multBps)+'</td>'+
+      '<td><b>'+fmtUsd(s.wonUsd)+'</b></td><td class="m-lo">'+ago(Date.now()/1000-blockTs(s.block))+'</td>';
+    wb.appendChild(tr);
+  }
+
+  // distribution
+  const counts=new Map(); for(const s of settled) counts.set(s.multBps,(counts.get(s.multBps)||0)+1);
+  const n=settled.length||1;
+  const db=el('distBox'); db.innerHTML='';
+  const allBps=[...new Set([...ODDS.map(o=>o[0]),...counts.keys()])].sort((a,b)=>a-b);
+  const maxPct=Math.max(...allBps.map(b=>Math.max((counts.get(b)||0)/n*100, (ODDS.find(o=>o[0]===b)||[0,0])[1])));
+  for(const b of allBps){
+    const c=counts.get(b)||0, obs=c/n*100;
+    const exp=(ODDS.find(o=>o[0]===b)||[0,null])[1];
+    const row=document.createElement('div'); row.className='bar-row';
+    row.innerHTML='<span class="'+multCls(b)+'">'+multStr(b)+'</span>'+
+      '<div class="bar-wrap"><div class="bar" style="width:'+(obs/maxPct*100).toFixed(1)+'%"></div>'+
+      (exp!=null?'<div class="bar exp" style="width:'+(exp/maxPct*100).toFixed(1)+'%"></div>':'')+'</div>'+
+      '<span class="m-lo">'+c+' · '+obs.toFixed(2)+'%'+(exp!=null?' / '+exp.toFixed(2)+'%':'')+'</span>';
+    db.appendChild(row);
+  }
+  el('addrList').innerHTML=MADDRS.map(a=>'<a href="https://robinhoodchain.blockscout.com/address/'+a+'" target="_blank">'+MACHINES[a]+'</a>').join(' ');
+}
+
+// ---- refresh loop ----
+async function refresh(manual){
+  const btn=document.getElementById('refreshBtn');
+  if(manual){btn.disabled=true;btn.textContent='…';}
+  try{
+    if(!S.ethUsd || (Date.now()-(S.ethUsdAt||0))>300000){ await fetchEthUsd(); S.ethUsdAt=Date.now(); }
+    await scan();
+    render();
+    S.firstPaint=false;
+    S.lastGood=Date.now();
+    document.getElementById('dot').className='dot';
+    document.getElementById('liveTxt').textContent='LIVE';
+    document.getElementById('errBanner').style.display='none';
+  }catch(e){
+    const stale=S.lastGood&&(Date.now()-S.lastGood>150000);
+    document.getElementById('dot').className='dot '+(stale?'err':'stale');
+    document.getElementById('liveTxt').textContent=stale?'OFFLINE':'RETRYING';
+    const eb=document.getElementById('errBanner');
+    eb.style.display='block';
+    eb.textContent='RPC hiccup: '+String(e.message||e).slice(0,140)+' — retrying automatically; showing last good data.';
+  }
+  S.countdown=45;
+  if(manual){btn.disabled=false;btn.textContent='↻ refresh';}
+}
+setInterval(()=>{
+  S.countdown--;
+  document.getElementById('nextIn').textContent=Math.max(0,S.countdown);
+  if(S.lastGood) document.getElementById('updAgo').textContent=ago((Date.now()-S.lastGood)/1000)+' ago';
+  if(S.countdown<=0){S.countdown=45;refresh(false);}
+},1000);
+refresh(false);
+</script>
+</body>
+</html>
