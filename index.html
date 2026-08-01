@@ -208,7 +208,7 @@ const ODDS=[[7000,45.18],[7500,36.40],[8000,2.90],[8500,2.24],[9000,1.80],[9500,
 
 const S={lastBlock:DEPLOY-1, opens:new Map(), settles:[], certs:[], ethUsd:null,
   latestBlock:null, latestTs:null, secPerBlock:0.1, lastGood:null,
-  countdown:60, feedAddr:null, seenSettleKeys:new Set(), firstPaint:true, anchors:null};
+  countdown:60, feedAddr:null, seenSettleKeys:new Set(), seenCertKeys:new Set(), firstPaint:true, anchors:null};
 
 let idc=1;
 async function rpc(method,params){
@@ -223,7 +223,7 @@ async function getLogs(filter){
   try{ return await rpc('eth_getLogs',[filter]); }
   catch(e){
     const from=parseInt(filter.fromBlock,16), to=filter.toBlock==='latest'?S.latestBlock:parseInt(filter.toBlock,16);
-    if(to-from<2000) throw e;
+    if(to-from<32) throw e;
     const mid=from+Math.floor((to-from)/2);
     const a=await getLogs({...filter,toBlock:'0x'+mid.toString(16)});
     const b=await getLogs({...filter,fromBlock:'0x'+(mid+1).toString(16),toBlock:filter.toBlock});
@@ -295,36 +295,54 @@ async function scan(){
   S.secPerBlock=Math.max(0.01,(S.latestTs-LAUNCH_TS)/Math.max(1,S.latestBlock-DEPLOY));
   if(!S.anchors) await buildAnchors();
   else S.anchors[S.anchors.length-1]=[S.latestBlock,S.latestTs];
-  const from='0x'+(S.lastBlock+1).toString(16);
   if(S.lastBlock+1>S.latestBlock) return;
-  const [opens,settles,certs]=await Promise.all([
-    getLogs({fromBlock:from,toBlock:'latest',address:MADDRS,topics:[T_OPEN]}),
-    getLogs({fromBlock:from,toBlock:'latest',address:MADDRS,topics:[T_SETTLE]}),
-    getLogs({fromBlock:from,toBlock:'latest',address:COUNTER,topics:[T_BOUGHT]}),
-  ]);
-  for(const l of opens){
-    const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
-    S.opens.set(key,{machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
-      player:'0x'+l.topics[2].slice(26),tier:Number(W(l.data,0)),
-      ticketWei:W(l.data,2),block:parseInt(l.blockNumber,16),settled:S.opens.get(key)?.settled||false});
+  // WINDOWED SCAN: walk fixed small block-windows instead of one giant range.
+  // A single launch->now getLogs can silently hit the RPC's result cap and come
+  // back short WITHOUT erroring (so subdivide-on-error never fires) — that
+  // undercount then froze forever because lastBlock advanced past it. Small
+  // windows stay well under any cap, and lastBlock only moves past a window once
+  // it is fully ingested, so a mid-scan failure resumes exactly where it stopped.
+  const STEP=2000;
+  const backfilling=(S.latestBlock-S.lastBlock)>STEP*2;
+  while(S.lastBlock<S.latestBlock){
+    const lo=S.lastBlock+1, hi=Math.min(S.latestBlock,lo+STEP-1);
+    const loH='0x'+lo.toString(16), hiH='0x'+hi.toString(16);
+    const [opens,settles,certs]=await Promise.all([
+      getLogs({fromBlock:loH,toBlock:hiH,address:MADDRS,topics:[T_OPEN]}),
+      getLogs({fromBlock:loH,toBlock:hiH,address:MADDRS,topics:[T_SETTLE]}),
+      getLogs({fromBlock:loH,toBlock:hiH,address:COUNTER,topics:[T_BOUGHT]}),
+    ]);
+    for(const l of opens){
+      const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
+      S.opens.set(key,{machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
+        player:'0x'+l.topics[2].slice(26),tier:Number(W(l.data,0)),
+        ticketWei:W(l.data,2),block:parseInt(l.blockNumber,16),settled:S.opens.get(key)?.settled||false});
+    }
+    for(const l of settles){
+      const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
+      const dk=l.transactionHash+'-'+l.logIndex;
+      if(S.seenSettleKeys.has(dk)) continue;
+      S.seenSettleKeys.add(dk);
+      const o=S.opens.get(key);
+      if(o) o.settled=true;
+      S.settles.push({machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
+        player:'0x'+l.topics[2].slice(26),multBps:Number(W(l.data,0)),
+        wonUsd:Number(W(l.data,1))/1e8,ticketWei:o?o.ticketWei:0n,
+        block:parseInt(l.blockNumber,16),fresh:!S.firstPaint});
+    }
+    for(const l of certs){
+      const dk=l.transactionHash+'-'+l.logIndex;
+      if(S.seenCertKeys.has(dk)) continue;
+      S.seenCertKeys.add(dk);
+      S.certs.push({spendWei:W(l.data,2),feeWei:W(l.data,3),
+        stockToken:addrW(l.data,0),block:parseInt(l.blockNumber,16)});
+    }
+    S.lastBlock=hi;   // advance ONLY after this window is fully ingested
+    if(backfilling){ try{
+      document.getElementById('pullCount').textContent=S.settles.length.toLocaleString()+'…';
+      document.getElementById('certCount').textContent=S.certs.length.toLocaleString()+' buys · loading';
+    }catch(e){} }
   }
-  for(const l of settles){
-    const key=l.address.toLowerCase()+'-'+BigInt(l.topics[1]).toString();
-    const dk=l.transactionHash+'-'+l.logIndex;
-    if(S.seenSettleKeys.has(dk)) continue;
-    S.seenSettleKeys.add(dk);
-    const o=S.opens.get(key);
-    if(o) o.settled=true;
-    S.settles.push({machine:l.address.toLowerCase(),roundId:BigInt(l.topics[1]),
-      player:'0x'+l.topics[2].slice(26),multBps:Number(W(l.data,0)),
-      wonUsd:Number(W(l.data,1))/1e8,ticketWei:o?o.ticketWei:0n,
-      block:parseInt(l.blockNumber,16),fresh:!S.firstPaint});
-  }
-  for(const l of certs){
-    S.certs.push({spendWei:W(l.data,2),feeWei:W(l.data,3),
-      stockToken:addrW(l.data,0),block:parseInt(l.blockNumber,16)});
-  }
-  S.lastBlock=S.latestBlock;
 }
 
 // ---- inline SVG charts (no libs) ----
